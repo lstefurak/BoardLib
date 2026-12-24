@@ -22,10 +22,26 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+const IDLE_STATUS = "No logbook loaded yet.";
+
+// tone: "muted" (plain text), "busy" (spinner), "good", or "error".
 function setStatus(message, tone = "muted") {
-  const status = $("status");
-  status.textContent = message;
-  status.style.color = tone === "error" ? "#8a1f11" : tone === "good" ? "#0f766e" : "";
+  $("status").dataset.tone = tone;
+  $("statusText").textContent = message;
+  $("statusElapsed").textContent = "";
+}
+
+// The gate has its own line: the main status is hidden while the room is locked.
+function setGateStatus(message) {
+  $("gateStatus").dataset.tone = message ? "error" : "muted";
+  $("gateStatusText").textContent = message;
+}
+
+// fetch() rejects with a TypeError ("Failed to fetch") when it gets no usable
+// response at all; say that in words a climber can act on.
+function errorMessage(error) {
+  if (error instanceof TypeError) return "Couldn't reach the server. Check your connection and try again.";
+  return error.message;
 }
 
 // The backend URL ships in site.config.js; it is public, not a secret.
@@ -44,7 +60,6 @@ function currentEndpoint() {
 // re-entry. The page never stores the phrase and never sees the backend
 // access key at all.
 const SESSION_STORAGE_KEY = "boardlog:session";
-const KNOCK_PLACEHOLDER = "say the quiet part";
 
 class SessionExpiredError extends Error {}
 
@@ -149,7 +164,7 @@ async function unlock(phrase, remember = false) {
   storeSession(token, remember);
   // The phrase has done its job; don't leave it one "Show" click away.
   $("knockInput").value = "";
-  $("knockInput").placeholder = KNOCK_PLACEHOLDER;
+  setGateStatus("");
   enterRoom();
 }
 
@@ -162,7 +177,8 @@ function lock() {
   $("connect").classList.remove("is-hidden");
   $("dashboard").classList.add("is-hidden");
   $("knockInput").value = "";
-  $("knockInput").placeholder = KNOCK_PLACEHOLDER;
+  setGateStatus("");
+  setStatus(IDLE_STATUS);
   // Clear the password from the DOM too, or it stays one "Show" click away,
   // and return any revealed field to dots.
   $("passwordInput").value = "";
@@ -174,7 +190,7 @@ function lock() {
 // the user back to the gate with a hint rather than a dead-end error.
 function expireSession() {
   lock();
-  $("knockInput").placeholder = "session expired — knock again";
+  setGateStatus("Your session expired. Knock again to continue.");
 }
 
 function parseCsv(text) {
@@ -233,20 +249,49 @@ function cleanText(value) {
   return text.toLowerCase() === "nan" ? "" : text;
 }
 
+// Logbook times are the climber's local wall clock with no time zone, so the
+// date and time are used exactly as written. Going through toISOString() would
+// convert to UTC and push evening climbs into the next day's session. A
+// trailing "Z" is ignored for the same reason: some pandas versions add one to
+// times that have no zone. Returns null when the date can't be read.
+function parseWallClock(value) {
+  const text = cleanText(value);
+  const pad = (number) => String(number).padStart(2, "0");
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?|$)/);
+  if (iso) {
+    const [year, month, day, hour, minute, second] = iso.slice(1).map((part) => Number(part || 0));
+    const check = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+    const valid = check.getUTCMonth() === month - 1 && check.getUTCDate() === day
+      && hour < 24 && minute < 60 && second < 60;
+    if (!valid) return null;
+    const date = `${iso[1]}-${iso[2]}-${iso[3]}`;
+    return { date, dateTime: `${date}T${pad(hour)}:${pad(minute)}:${pad(second)}` };
+  }
+  // Other spellings (a spreadsheet may re-save dates as 6/3/2026 19:30) parse as
+  // local time, so read the local parts back out.
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const date = `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+  return {
+    date,
+    dateTime: `${date}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:${pad(parsed.getSeconds())}`,
+  };
+}
+
 // Normalizes rows from either source: CSV rows carry string flags ("true"),
 // API JSON rows carry real booleans — parseBool handles both.
 function normalizeRows(rawRows) {
   return rawRows.map((row) => {
-    const date = new Date(cleanText(row.date).replace(" ", "T"));
-    if (Number.isNaN(date.getTime())) return null;
+    const loggedAt = parseWallClock(row.date);
+    if (!loggedAt) return null;
     const loggedGrade = cleanText(row.logged_grade) || cleanText(row.displayed_grade) || "Ungraded";
     return {
       board: cleanText(row.board),
       angle: parseIntSafe(row.angle),
       climb_uuid: cleanText(row.climb_uuid),
       climb_name: cleanText(row.climb_name),
-      date: date.toISOString(),
-      session_date: date.toISOString().slice(0, 10),
+      date: loggedAt.dateTime,
+      session_date: loggedAt.date,
       logged_grade: loggedGrade,
       displayed_grade: cleanText(row.displayed_grade),
       is_benchmark: parseBool(row.is_benchmark),
@@ -428,7 +473,7 @@ function loadRows(rows, sourceLabel, rawRows) {
   // rendered dashboard fully working instead of pointing at empty sessions.
   const summary = summarize(rows);
   if (!summary.sessions.length) {
-    throw new Error("No sessions found in that CSV.");
+    throw new Error(`No climbs found in ${sourceLabel}.`);
   }
   state.rows = rows;
   // Keep the source rows verbatim so Export CSV round-trips faithfully.
@@ -899,7 +944,7 @@ $("knockForm").addEventListener("submit", async (event) => {
     await unlock($("knockInput").value.trim(), $("rememberMe").checked);
   } catch (error) {
     $("knockInput").value = "";
-    $("knockInput").placeholder = error.message;
+    setGateStatus(errorMessage(error));
   }
 });
 
@@ -923,11 +968,10 @@ $("apiForm").addEventListener("submit", async (event) => {
   if (exportInFlight) return;
   const endpoint = currentEndpoint();
   if (!endpoint) {
-    setStatus("No backend is configured for this page; load a CSV file instead.", "error");
+    setStatus("Live export isn't set up on this page. Load a CSV file instead.", "error");
     return;
   }
   if (!sessionIsLive(state.session)) {
-    setStatus("Session expired. Knock again to continue.", "error");
     expireSession();
     return;
   }
@@ -943,9 +987,9 @@ $("apiForm").addEventListener("submit", async (event) => {
   const startedAt = Date.now();
   const ticker = setInterval(() => {
     const seconds = Math.round((Date.now() - startedAt) / 1000);
-    setStatus(`Requesting export... ${seconds}s`);
+    $("statusElapsed").textContent = `${seconds}s`;
   }, 1000);
-  setStatus("Requesting export... 0s");
+  setStatus("Fetching your logbook...", "busy");
   try {
     const response = await callBackend(
       endpoint,
@@ -957,20 +1001,20 @@ $("apiForm").addEventListener("submit", async (event) => {
       { "X-Board-Session": state.session },
     );
     if (response.status === 403) {
-      throw new SessionExpiredError("Session expired. Knock again to continue.");
+      throw new SessionExpiredError("Session expired.");
     }
     if (response.status === 401) {
-      throw new Error("Board login failed; check your username and password.");
+      throw new Error("Board login failed. Check your username and password.");
     }
-    if (!response.ok) throw new Error(`Export failed with HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`The export failed (HTTP ${response.status}). Try again in a minute.`);
     const payload = await response.json();
-    loadJsonPayload(payload, "remote storage");
+    loadJsonPayload(payload, "your Tension account");
     // Clear the password only after a successful load. On failure, keep it so
     // the user can retry without retyping.
     $("passwordInput").value = "";
   } catch (error) {
-    setStatus(error.message, "error");
     if (error instanceof SessionExpiredError) expireSession();
+    else setStatus(errorMessage(error), "error");
   } finally {
     clearInterval(ticker);
     // Whatever happened, return the password field to dots (it may have been
@@ -998,11 +1042,61 @@ $("csvForm").addEventListener("submit", async (event) => {
     setStatus("Choose a CSV file first.", "error");
     return;
   }
+  await loadCsvFile(file);
+});
+
+// Both CSV routes (picker and drop) end here. A failed load leaves any
+// dashboard already on screen as it was, and brings the card back so the
+// message is visible.
+async function loadCsvFile(file) {
   try {
+    if (exportInFlight) throw new Error("Wait for the current fetch to finish, then load the CSV.");
+    if (!/\.csv$/i.test(file.name) && file.type !== "text/csv") {
+      throw new Error(`${file.name} isn't a CSV file.`);
+    }
     loadCsvText(await file.text(), file.name);
   } catch (error) {
     setStatus(error.message, "error");
+    showConnect();
   }
+}
+
+// Once inside the room, a CSV can be dropped anywhere on the page. File drops
+// are always intercepted, even at the gate, because the browser's default is to
+// leave the page and open the file.
+function isFileDrag(event) {
+  return Boolean(event.dataTransfer) && [...event.dataTransfer.types].includes("Files");
+}
+
+function roomIsOpen() {
+  return !$("app").classList.contains("is-hidden");
+}
+
+document.addEventListener("dragover", (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = roomIsOpen() ? "copy" : "none";
+  $("dropOverlay").classList.toggle("is-hidden", !roomIsOpen());
+});
+
+// relatedTarget is null only when the drag leaves the window, not when it
+// crosses from one element to the next.
+document.addEventListener("dragleave", (event) => {
+  if (!event.relatedTarget) $("dropOverlay").classList.add("is-hidden");
+});
+
+document.addEventListener("drop", async (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  $("dropOverlay").classList.add("is-hidden");
+  if (!roomIsOpen()) return;
+  const { files } = event.dataTransfer;
+  if (files.length !== 1) {
+    setStatus("Drop one CSV file at a time.", "error");
+    showConnect();
+    return;
+  }
+  await loadCsvFile(files[0]);
 });
 
 $("sessionSelect").addEventListener("change", (event) => {
@@ -1098,10 +1192,12 @@ $("climbHistoryRows").addEventListener("keydown", (event) => {
   }
 });
 
-$("loadDifferentButton").addEventListener("click", () => {
+function showConnect() {
   $("connect").classList.remove("is-hidden");
   $("connect").scrollIntoView({ behavior: "smooth", block: "start" });
-});
+}
+
+$("loadDifferentButton").addEventListener("click", showConnect);
 
 $("copyLog").addEventListener("click", async () => {
   await navigator.clipboard.writeText($("workoutLog").textContent);

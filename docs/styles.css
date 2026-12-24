@@ -140,24 +140,150 @@ h2 {
   cursor: pointer;
 }
 
-.hint,
-.status {
+.hint {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
 }
 
+/* Status line: plain text when idle, a tinted banner with an icon otherwise.
+   app.js sets data-tone. */
 .status {
-  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
-.app header {
+.status[data-tone="muted"] {
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+
+/* An empty gate message takes no space but stays in the accessibility tree, so
+   screen readers announce the next message. */
+#gateStatus[data-tone="muted"] {
+  margin-top: -12px;
+}
+
+.status[data-tone="good"] {
+  border-color: #b5d9d2;
+  background: var(--soft);
+  color: #0b5a54;
+}
+
+.status[data-tone="error"] {
+  border-color: #ecc4bd;
+  background: #fdf1ef;
+  color: #8a1f11;
+}
+
+.status-icon {
+  flex: none;
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 20px;
-  align-items: end;
-  padding-bottom: 18px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.status[data-tone="muted"] .status-icon {
+  display: none;
+}
+
+.status[data-tone="good"] .status-icon {
+  background: var(--accent);
+}
+
+.status[data-tone="good"] .status-icon::before {
+  content: "\2713";
+}
+
+.status[data-tone="error"] .status-icon {
+  background: #8a1f11;
+}
+
+.status[data-tone="error"] .status-icon::before {
+  content: "!";
+}
+
+.status[data-tone="busy"] .status-icon {
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: spin .7s linear infinite;
+}
+
+.status-elapsed {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar h1 {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.brand-mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  fill: var(--accent);
+}
+
+.brand-mark circle {
+  fill: rgba(255, 255, 255, .38);
+}
+
+.brand-mark .is-lit {
+  fill: #fff;
+}
+
+/* Shown while a file is dragged over the page. It ignores the pointer so it
+   can't interrupt the drag it is reporting. */
+.drop-overlay {
+  position: fixed;
+  inset: 12px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 16px;
+  background: rgba(237, 246, 244, .92);
+  color: var(--accent);
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .ghost,
@@ -375,7 +501,6 @@ th {
 
 @media (max-width: 900px) {
   .gate,
-  .app header,
   .analysis,
   .source-grid {
     grid-template-columns: 1fr;
@@ -568,7 +693,8 @@ button.primary.is-busy .btn-spinner {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn-spinner {
+  .btn-spinner,
+  .status[data-tone="busy"] .status-icon {
     animation-duration: 1.6s;
   }
 }
@@ -664,7 +790,14 @@ button.primary.is-busy .btn-spinner {
 
 .auth-card .status {
   margin-top: 16px;
-  text-align: center;
+}
+
+.auth-card h2 {
+  margin-bottom: 4px;
+}
+
+.auth-intro {
+  margin-bottom: 20px;
 }
 
 @media (max-width: 900px) {

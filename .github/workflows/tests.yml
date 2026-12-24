@@ -1,0 +1,38 @@
+# Runs the offline test suite on every pull request and on main. The live
+# Tension tests skip themselves because no credentials are configured here.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      # The docs tests run app.js in Node, and the video tests need FFmpeg.
+      # Both are skipped when missing, so install them rather than lose coverage.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt -e .
+      - name: Run tests
+        run: python -m pytest -q -rs
