@@ -118,3 +118,20 @@ def test_sample_csv_has_sessions_for_no_backend_smoke_path():
     assert rows
     assert sessions
     assert any(row.get("is_ascent", "").lower() == "true" for row in rows)
+
+
+def test_status_lines_are_announced_without_reading_the_seconds_counter():
+    soup = BeautifulSoup(DOCS_INDEX.read_text(encoding="utf-8"), "html.parser")
+
+    for status_id in ("status", "gateStatus"):
+        assert soup.find(id=status_id).get("role") == "status"
+    # The counter changes every second; announcing it would drown out the page.
+    assert soup.find(id="statusElapsed").get("aria-hidden") == "true"
+    # The gate line must be in the gate: the app section is hidden when locked.
+    assert soup.find(id="gate").find(id="gateStatus") is not None
+
+
+def test_drop_overlay_starts_hidden():
+    soup = BeautifulSoup(DOCS_INDEX.read_text(encoding="utf-8"), "html.parser")
+
+    assert "is-hidden" in soup.find(id="dropOverlay").get("class")

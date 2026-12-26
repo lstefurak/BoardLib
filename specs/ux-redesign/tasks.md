@@ -1,83 +1,84 @@
 # BoardLog UX Redesign — Task Checklist
 
-Tracks [plan.md](plan.md). Check items off as they land; each phase ends with
-the CSV-path smoke test (load `data/` sample CSV → dashboard renders →
-prev/next/select/copy work).
+Tracks [plan.md](plan.md). Last reconciled with the code on 2026-12-24.
+
+The app moved on after this plan was written, so some items were replaced
+rather than built. `[x]` is in the code, `[ ]` is still open, and replaced items
+are listed under each phase with what exists instead.
 
 ## Phase 0 — Baseline
 
-- [ ] Create branch `ux-redesign`
-- [ ] Verify baseline behaviors on `main` and record results here:
-  - [ ] Gate: wrong knock shows "The door stays shut.", right knock unlocks
-  - [ ] Refresh while unlocked stays unlocked (sessionStorage gate)
-  - [ ] Lock clears gate + key from sessionStorage and clears key/password inputs
-  - [ ] Live fetch happy path returns rows and renders dashboard
-  - [ ] 403 (bad key) and 401 (bad Tension creds) show distinct errors
-  - [ ] Password input is cleared after every fetch attempt
-  - [ ] CSV load works; bad/empty CSV shows error without nuking prior data
-  - [ ] Session prev/next clamp at ends; select jumps; Copy button copies log
+- [x] Wrong knock says "The door stays shut."; a right one opens the room
+- [x] 401 (Tension login), 403 (session), server and network errors each get
+  their own message
+- [x] CSV load works; a bad or empty CSV shows an error and keeps the current
+  dashboard
+- [x] Lock clears the session token and the password field
+
+Replaced:
+
+- Separate gate phrase and access key in the page → one knock, exchanged for a
+  session token (PR #11)
+- Session ends with the tab → optional "Keep me signed in on this device"
+  (PR #18)
+- Password cleared after every fetch → cleared after a successful fetch, kept
+  after a failure so it can be retried
 
 ## Phase 1 — Form fix + password-manager flow
 
-- [ ] `index.html`: rebuild connect form — *Tension account* fieldset only
-  (username + password, helper text, correct `autocomplete` tokens)
-- [ ] `index.html`: remove access-key input from the form; add "Room access:
-  set / not set · Change" status line
-- [ ] `index.html`: endpoint URL into collapsed `<details class="advanced">`
-- [ ] `index.html`: add `#keyDialog` `<dialog>` (key input, explanation,
-  Cancel / Save key)
-- [ ] `index.html`: wrap password + key inputs in `.secret-field` containers
-  with static toggle buttons (remove JS DOM injection)
-- [ ] `app.js`: reveal-toggle code only wires existing buttons (no insert)
-- [ ] `app.js`: key handling — read key from state; open dialog when fetch
-  has no key; "Change" opens dialog; persist to `boardlog:key` only on 2xx
-- [ ] `app.js`: update `lock()` — clear key state + dialog input + status line
-- [ ] `app.js`: update all former `#accessKeyInput` references (4 sites)
-- [ ] `styles.css`: stacked fieldset layout replaces 4-col `source-grid`;
-  `.secret-field` in-input toggle; full-width primary submit
-- [ ] Test: form aligned at 375 / 768 / 1024 / 1280 px
-- [ ] Test: keeper saves & fills exactly username+password; never prompts
-  for access key or knock; stored key skips the dialog on next fetch
-- [ ] Test: 403 path reopens/flags the key dialog sensibly
-- [ ] CSV-path smoke test
+- [x] The form holds only the Tension username and password, with the right
+  `autocomplete` values
+- [x] Stacked fields, one full-width submit button
+- [x] No sideways overflow at 375 / 768 / 1024 / 1280 px
+- [ ] Test by hand: a password manager saves and fills exactly the Tension
+  username and password, and never offers to save the knock
 
-## Phase 2 — Identity, header, step rail
+Replaced:
 
-- [ ] Design inline-SVG logo mark (hold-dot grid) + add to gate card and top bar
-- [ ] Replace header with compact top bar (mark + wordmark | status pill + Lock)
-- [ ] Lock button: lock glyph + `title` explaining it clears secrets
-- [ ] Add 3-step rail; drive via `data-step` attribute set in
-  `unlock()` / `lock()` / `loadRows()`
-- [ ] Restyle gate view as centered card
-- [ ] Test: unlock/lock cycle updates rail + pill correctly
-- [ ] CSV-path smoke test
+- Access-key dialog and "Room access" line → not needed; the page never handles
+  the key (PR #11)
+- Endpoint URL under "Advanced" → set in `site.config.js`, not shown
+- Show/hide button inside the input → sits beside it
+
+## Phase 2 — Identity and header
+
+- [x] Inline-SVG mark (board holds) in the header
+- [x] Compact header: mark + "The Board Room" + Lock
+- [x] Lock button has a `title` saying what it does
+- [ ] Mark on the gate page
+- [ ] Gate restyled as a single centered card (it is still two columns)
+- [ ] Three-step rail and status pill. Worth deciding whether these are still
+  wanted now that there is only one knock and one form
 
 ## Phase 3 — Feedback states
 
-- [ ] Status banner with tone classes (`is-error` / `is-good` / `is-busy`);
-  `setStatus()` sets classes, drop inline color style
-- [ ] Submit-button busy state (spinner + "Fetching…") on `exportInFlight`
-- [ ] Post-load: connect card collapses to summary bar with
-  "Load different data" re-expand
-- [ ] Segmented control styling for source tabs + ARIA roles + arrow keys
-- [ ] Test: error / success / busy visually distinct; keyboard tab order sane
-- [ ] CSV-path smoke test
+- [x] Status banner with muted / busy / good / error tones, no inline colors
+- [x] The gate has its own status line, including "Your session expired"
+- [x] Submit button spinner, plus elapsed seconds in the status banner
+- [x] The connect card tucks away after a load; "Load different data" brings it
+  back
+- [x] Dashboard view tabs have ARIA roles
+- [ ] Arrow-key movement between those tabs
 
-## Phase 4 — Dashboard polish + CSV drop-zone
+Replaced:
 
-- [ ] Session header: chevrons + date heading + jump select
-- [ ] Stat cards: inline-SVG icons + hover elevation
-- [ ] Climbs table: sticky header, zebra rows, send/attempt + benchmark
-  badges (all user content still through `escapeHtml`)
-- [ ] Empty-chart state styling
-- [ ] CSV drop-zone styling + `dragover`/`drop` handlers → `loadCsvText()`
-- [ ] Responsive + `:focus-visible` pass at all four widths
-- [ ] CSV-path smoke test (including drag-and-drop)
+- Live / CSV source tabs → a "Load a CSV file instead" section below the form
 
-## Phase 5 — Verify & ship
+## Phase 4 — Dashboard polish + CSV drop
 
-- [ ] Re-run full Phase 0 checklist on the branch
-- [ ] CSP audit: no new scripts/remote URLs in `docs/`
-- [ ] Password-manager test: browser keeper + one external (e.g. Bitwarden)
-- [ ] Chromium + Firefox sanity pass
-- [ ] Before/after screenshots in PR; merge to `main` (Pages deploy)
+- [x] Drop a CSV anywhere on the page once inside, with an overlay while dragging
+- [x] All-time climbs table: sticky header, badges, column sorting, angle filter
+  (PRs #8, #9, #14)
+- [ ] Sessions tab climbs table: sticky header, zebra rows, send/attempt and
+  benchmark badges
+- [ ] Date as a heading beside the session picker
+- [ ] Stat card icons and hover elevation
+- [ ] Illustrated empty state for the grade chart
+- [ ] Visible focus style on every control (chips, sort buttons, climb rows and
+  the login fields have one; others use the browser default)
+
+## Phase 5 — Verify
+
+- [x] CSP unchanged, no new scripts or remote URLs (`tests/test_docs_csp.py`)
+- [x] Tests run on every pull request (`.github/workflows/tests.yml`)
+- [ ] Firefox pass (only Chromium has been checked)
